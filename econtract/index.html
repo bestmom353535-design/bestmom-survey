@@ -39,7 +39,11 @@ input[type=text]{width:100%;padding:11px;border-radius:8px;border:1px solid #bac
 .small{font-size:12px;color:#637387}footer{text-align:center;padding:12px;font-size:12px;color:#647487}
 #renderZone{position:absolute;left:0;top:0;z-index:-1;width:800px;background:white;pointer-events:none}
 #renderZone .paper{display:block!important;margin:0!important;box-shadow:none!important;transform:none!important;transform-origin:top left!important;letter-spacing:normal!important;word-spacing:normal!important}
-#renderZone .paper *{letter-spacing:normal!important;word-spacing:normal!important;text-shadow:none!important}
+#renderZone .paper *{letter-spacing:0!important;word-spacing:0!important;text-shadow:none!important;font-kerning:normal!important}
+#renderZone .paper p,#renderZone .paper td,#renderZone .paper th,#renderZone .paper .text-block{overflow-wrap:anywhere!important;word-break:keep-all!important}
+#renderZone .paper .nowrap{white-space:normal!important}
+#renderZone .paper .value{overflow-wrap:anywhere!important;word-break:keep-all!important}
+#renderZone .paper{font-variant-ligatures:none!important}
 #renderZone .paper .signline,#renderZone .paper .consent-sign-box .signline{box-sizing:border-box!important;width:34mm!important;height:10mm!important;min-height:10mm!important;flex:0 0 auto!important;overflow:hidden!important;display:flex!important;align-items:center!important;justify-content:center!important}
 #renderZone .paper .signline img{object-fit:contain!important;display:block!important;flex:none!important}
 #renderZone .paper .consent-signature-row{white-space:normal!important}
@@ -168,6 +172,88 @@ function setPdfInputs(page,consents,img){
  page.querySelectorAll('.signline').forEach(x=>{x.innerHTML='';var image=document.createElement('img');image.src=img.url;image.alt='산모 전자서명';var ratio=Math.min((33*96/25.4)/img.width,(9.5*96/25.4)/img.height);image.style.setProperty('width',Math.max(1,img.width*ratio)+'px','important');image.style.setProperty('height',Math.max(1,img.height*ratio)+'px','important');image.style.setProperty('max-width','100%','important');image.style.setProperty('max-height','none','important');image.style.setProperty('flex-shrink','0','important');x.appendChild(image)});
  page.querySelectorAll('button').forEach(x=>x.remove());
  }
+
+// Measure the browser's actual text layout; html2canvas draws only non-text artwork.
+// Text is painted once, in its own measured line box, so independent font-width
+// estimates cannot place Korean glyphs on top of the next cell or paragraph.
+function pdfTextLayout(paper,pageNumber){
+ var owner=paper.ownerDocument,view=owner.defaultView,origin=paper.getBoundingClientRect(),runs=[];
+ var fail=()=>{throw Error(pageNumber+'쪽의 글자 배치가 겹치거나 인쇄 영역을 벗어났습니다. 베스트맘에 계약서 확인을 요청해 주세요.')};
+ var walker=owner.createTreeWalker(paper,4),range=owner.createRange(),node;
+ var segmenter=typeof Intl.Segmenter==='function'?new Intl.Segmenter('ko',{granularity:'grapheme'}):null;
+ function segments(value){if(segmenter)return Array.from(segmenter.segment(value),v=>({text:v.segment,index:v.index}));var pos=0;return Array.from(value,t=>{var v={text:t,index:pos};pos+=t.length;return v})}
+ function relative(rect){return {x:rect.left-origin.left,y:rect.top-origin.top,right:rect.right-origin.left,bottom:rect.bottom-origin.top}}
+ while((node=walker.nextNode())){
+  if(!node.nodeValue.trim())continue;
+  var el=node.parentElement;if(!el||!el.getClientRects().length)continue;
+  var style=view.getComputedStyle(el);if(style.visibility==='hidden'||style.visibility==='collapse'||style.display==='none')continue;
+  if(style.color==='transparent'||style.color==='rgba(0, 0, 0, 0)')continue;
+  var boundary=el.closest('td,th,.text-block')||el.closest('.page-content,.footer')||paper;
+  var bounds=relative(boundary.getBoundingClientRect());
+  var font=(style.fontStyle==='normal'?'':style.fontStyle+' ')+style.fontWeight+' '+style.fontSize+' '+style.fontFamily;
+  var current=null;
+  for(var part of segments(node.nodeValue)){
+   if(/[\r\n]/.test(part.text)){current=null;continue}
+   range.setStart(node,part.index);range.setEnd(node,part.index+part.text.length);
+   var rect=Array.from(range.getClientRects()).find(b=>b.width>0.05&&b.height>0.05);
+   if(!rect){if(!/^[\s\u200B-\u200F\u2060\uFEFF\u00AD]+$/.test(part.text))fail();continue}
+   var box=relative(rect),visible=!/^\s+$/.test(part.text);
+   if(visible&&(box.x<bounds.x-1.5||box.right>bounds.right+1.5||box.x<-0.5||box.right>origin.width+0.5||box.y< -0.5||box.bottom>origin.height+0.5))fail();
+   var unit={text:visible?part.text:' ',...box};
+   if(current&&Math.abs(current.y-box.y)<0.6&&Math.abs(current.bottom-box.bottom)<0.6&&box.x>=current.right-1.5&&box.x<=current.right+2){
+    current.text+=unit.text;current.right=Math.max(current.right,box.right);current.units.push(unit);
+   }else{
+    current={text:unit.text,...box,font,color:style.color,units:[unit],visible:false};runs.push(current)
+   }
+   if(visible)current.visible=true;
+  }
+ }
+ runs=runs.filter(run=>run.visible);
+ // Reject intersecting line boxes and text crossing signature or stamp artwork.
+ var ordered=runs.slice().sort((a,b)=>a.y-b.y||a.x-b.x);
+ for(var i=0;i<ordered.length;i++){
+  var a=ordered[i];
+  for(var j=i+1;j<ordered.length&&ordered[j].y<a.bottom-1.5;j++){
+   var b=ordered[j],overlapX=Math.min(a.right,b.right)-Math.max(a.x,b.x),overlapY=Math.min(a.bottom,b.bottom)-Math.max(a.y,b.y);
+   if(overlapX>2&&overlapY>Math.min(a.bottom-a.y,b.bottom-b.y)*0.72)fail();
+  }
+ }
+ var artwork=Array.from(paper.querySelectorAll('.signline img,.seal-img')).map(x=>relative(x.getBoundingClientRect()));
+ for(var run of runs)for(var art of artwork){
+  if(Math.min(run.right,art.right)-Math.max(run.x,art.x)>2&&Math.min(run.bottom,art.bottom)-Math.max(run.y,art.y)>2)fail()
+ }
+ if(!runs.length)fail();
+ return {runs,width:origin.width,height:origin.height};
+}
+function paintPdfText(canvas,layout){
+ var ctx=canvas.getContext('2d');
+ if(!ctx||!layout?.runs?.length)throw Error('PDF 글자 생성에 실패했습니다.');
+ ctx.save();ctx.scale(canvas.width/layout.width,canvas.height/layout.height);
+ ctx.textAlign='left';ctx.textBaseline='alphabetic';ctx.direction='ltr';
+ if('fontKerning' in ctx)ctx.fontKerning='normal';
+ if('letterSpacing' in ctx)ctx.letterSpacing='0px';
+ if('wordSpacing' in ctx)ctx.wordSpacing='0px';
+ function paintBox(box,text){
+  var width=box.right-box.x,height=box.bottom-box.y;
+  if(!text.trim()||width<=0||height<=0)return;
+  var metric=ctx.measureText(text),ascent=metric.fontBoundingBoxAscent,descent=metric.fontBoundingBoxDescent;
+  if(!Number.isFinite(ascent)||!Number.isFinite(descent)){var size=Number.parseFloat(ctx.font.match(/(\d+(?:\.\d+)?)px/)?.[1]||'12');ascent=size*.82;descent=size*.22}
+  var baseline=box.y+(height-ascent-descent)/2+ascent;
+  ctx.save();ctx.beginPath();ctx.rect(box.x,box.y-.6,width,height+1.2);ctx.clip();
+  ctx.fillText(text,box.x,baseline,width);ctx.restore();
+ }
+ for(var run of layout.runs){
+  ctx.font=run.font;ctx.fillStyle=run.color;
+  var measured=ctx.measureText(run.text).width,width=run.right-run.x;
+  if(Math.abs(measured-width)>Math.max(1.1,width*.035)){
+   // Browser shaping/fallback metrics differ: use the actual grapheme boxes
+   // instead of compressing an entire line or guessing subsequent x positions.
+   for(var unit of run.units)paintBox(unit,unit.text);
+  }else paintBox(run,run.text);
+ }
+ ctx.restore();
+}
+
 async function makePdf(consents,img){
  if(!window.html2canvas||!window.jspdf?.jsPDF)throw Error('PDF 생성 라이브러리를 불러오지 못했습니다. 인터넷 연결을 확인해 주세요.');
  var pdf=new window.jspdf.jsPDF({orientation:'portrait',unit:'mm',format:'a4',compress:true});
@@ -180,7 +266,7 @@ async function makePdf(consents,img){
   paper.style.display='block';paper.style.width='794px';paper.style.height='1123px';paper.style.minHeight='1123px';paper.style.maxHeight='1123px';paper.style.setProperty('box-sizing','border-box','important');
   paper.style.setProperty('transform','none','important');paper.style.setProperty('margin','0','important');
   await Promise.all(Array.from(paper.querySelectorAll('img')).map(image=>image.complete?Promise.resolve():new Promise(resolve=>{image.addEventListener('load',resolve,{once:true});image.addEventListener('error',resolve,{once:true})})));
-  var c;
+  var c,layout;
   try{c=await window.html2canvas(paper,{backgroundColor:'#fff',scale:2.15,logging:false,useCORS:true,width:794,height:1123,windowWidth:1280,windowHeight:1600,scrollX:0,scrollY:0,
     onclone:async function(cloned){var exportPaper=cloned.querySelector('#renderZone .paper');if(!exportPaper)throw Error('PDF 페이지를 준비하지 못했습니다.');
       exportPaper.style.setProperty('transform','none','important');exportPaper.style.setProperty('margin','0','important');
@@ -188,8 +274,12 @@ async function makePdf(consents,img){
       var content=exportPaper.querySelector('.page-content'),footer=exportPaper.querySelector('.footer');
       if(content&&content.scrollHeight>content.clientHeight+4)throw Error((i+1)+'쪽 계약 내용이 A4 영역을 넘었습니다. 베스트맘에 계약서 확인을 요청해 주세요.');
       if(content&&footer&&content.lastElementChild&&content.lastElementChild.getBoundingClientRect().bottom>footer.getBoundingClientRect().top+2)throw Error((i+1)+'쪽 계약 내용과 하단이 겹칩니다. 베스트맘에 계약서 확인을 요청해 주세요.');
+      layout=pdfTextLayout(exportPaper,i+1);
+      // Prevent the image renderer from drawing text a second time.
+      for(var el of [exportPaper,...exportPaper.querySelectorAll('*')])el.style.setProperty('color','transparent','important');
     }});
   }finally{paper.remove()}
+  paintPdfText(c,layout);
   if(i)pdf.addPage('a4','portrait');
   pdf.addImage(c.toDataURL('image/jpeg',.95),'JPEG',0,0,210,297,undefined,'FAST');
   c.width=0;c.height=0;
