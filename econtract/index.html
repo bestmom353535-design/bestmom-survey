@@ -40,6 +40,10 @@ input[type=text]{width:100%;padding:11px;border-radius:8px;border:1px solid #bac
 #renderZone{position:absolute;left:0;top:0;z-index:-1;width:800px;background:white;pointer-events:none}
 #renderZone .paper{display:block!important;margin:0!important;box-shadow:none!important;transform:none!important;transform-origin:top left!important;letter-spacing:normal!important;word-spacing:normal!important}
 #renderZone .paper *{letter-spacing:normal!important;word-spacing:normal!important;text-shadow:none!important}
+#renderZone .paper .signline,#renderZone .paper .consent-sign-box .signline{box-sizing:border-box!important;width:34mm!important;height:10mm!important;min-height:10mm!important;flex:0 0 auto!important;overflow:hidden!important;display:flex!important;align-items:center!important;justify-content:center!important}
+#renderZone .paper .signline img{object-fit:contain!important;display:block!important;flex:none!important}
+#renderZone .paper .consent-signature-row{white-space:normal!important}
+#renderZone .paper .consent-name{white-space:normal!important;overflow:visible!important;text-overflow:clip!important;word-break:keep-all!important;overflow-wrap:anywhere!important}
 #sheet .paper.current{transform:none!important;transform-origin:top left!important}
 [hidden]{display:none!important}
 #topPageNav{justify-content:center;margin:10px 0 6px;background:#fff;border:1px solid #e1e6ed;border-radius:10px;padding:8px;gap:12px}
@@ -161,7 +165,7 @@ function croppedSignature(){
 function setPdfInputs(page,consents,img){
  page.querySelectorAll('input[data-consent]').forEach(r=>{r.checked=consents[r.dataset.consent]===r.value});
  page.querySelectorAll('.sigbutton').forEach(x=>x.remove());
- page.querySelectorAll('.signline').forEach(x=>{x.innerHTML='';var image=document.createElement('img');image.src=img.url;image.alt='산모 전자서명';var ratio=Math.min(125/img.width,37/img.height);image.style.setProperty('width',Math.max(1,img.width*ratio)+'px','important');image.style.setProperty('height',Math.max(1,img.height*ratio)+'px','important');image.style.setProperty('max-width','100%','important');image.style.setProperty('max-height','none','important');image.style.setProperty('flex-shrink','0','important');x.appendChild(image)});
+ page.querySelectorAll('.signline').forEach(x=>{x.innerHTML='';var image=document.createElement('img');image.src=img.url;image.alt='산모 전자서명';var ratio=Math.min((33*96/25.4)/img.width,(9.5*96/25.4)/img.height);image.style.setProperty('width',Math.max(1,img.width*ratio)+'px','important');image.style.setProperty('height',Math.max(1,img.height*ratio)+'px','important');image.style.setProperty('max-width','100%','important');image.style.setProperty('max-height','none','important');image.style.setProperty('flex-shrink','0','important');x.appendChild(image)});
  page.querySelectorAll('button').forEach(x=>x.remove());
  }
 async function makePdf(consents,img){
