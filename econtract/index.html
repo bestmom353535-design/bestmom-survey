@@ -1,7 +1,7 @@
 <!doctype html>
 <html lang="ko"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
 <title>베스트맘 | 전자계약서 서명</title><meta name="color-scheme" content="light"><meta name="description" content="베스트맘 산모·신생아 건강관리 서비스 이용계약서를 안전하게 확인하고 서명하세요."><meta property="og:type" content="website"><meta property="og:site_name" content="베스트맘"><meta property="og:title" content="베스트맘 이용계약서"><meta property="og:description" content="산모·신생아 건강관리 서비스 계약내용 확인 및 전자서명"><meta name="robots" content="noindex,nofollow,noarchive"><meta name="referrer" content="no-referrer">
-<style>
+<style id="signerStyles">
 *{box-sizing:border-box}body{margin:0;background:#f5f7fa;color:#172b45;font:14px/1.55 system-ui,'Malgun Gothic',sans-serif}
 header{background:#fff;border-bottom:1px solid #dfe5ec;padding:13px 18px;display:flex;justify-content:space-between;gap:12px;align-items:center}
 header strong{font-size:17px;color:#183d64}main{max-width:990px;margin:16px auto;padding:0 12px 50px}
@@ -18,7 +18,23 @@ label{display:block;font-size:13px;font-weight:700;margin:10px 0 4px}
 input[type=text]{width:100%;padding:11px;border-radius:8px;border:1px solid #bac8d6;font:inherit}
 .consent{padding:8px;border-bottom:1px solid #eff1f5}
 .consent .row label{display:inline-flex;align-items:center;gap:4px;margin:3px 12px 3px 0}
-canvas{width:100%;height:135px;touch-action:none;display:block;background:white;border:1px dashed #9db4cd;border-radius:7px}
+#signPad{width:100%;height:auto;aspect-ratio:5/2;touch-action:none;display:block;background:white;outline:1px dashed #aab7c6;outline-offset:-1px;border:0;border-radius:8px;cursor:crosshair}
+#formArea{max-width:800px;margin:16px auto}
+#formArea h3,#doneArea h3{margin:0 0 12px;font-size:18px;color:#183d64}
+#formArea #complete{width:100%;min-height:48px;margin-top:14px}
+#formArea #clear{margin-top:10px}
+#message:empty{display:none}
+#docName{font-size:16px}
+#status{font-size:13px;color:#475569}
+#doneArea .btn{display:inline-block;text-decoration:none;background:#194b78;color:white;border-color:#194b78}
+#formArea label[for="signerName"]{margin-top:16px}
+#formArea .consent{padding:12px 0}
+#formArea .consent .row label{min-height:36px}
+#formArea input[type=checkbox],#formArea input[type=radio]{width:auto;accent-color:#194b78}
+#sheet .paper .consent-signature-row{white-space:normal}
+#sheet .paper .consent-name{min-width:0;max-width:100%;overflow-wrap:anywhere}
+#sheet .paper .consent-sign-box{flex-shrink:0}
+@media(max-width:700px){#sheet .paper .consent-signature-row{flex-wrap:wrap!important;gap:8px!important}#sheet .paper .consent-name{min-width:0!important;max-width:100%!important}#sheet .paper .signrow{flex-wrap:wrap!important}#signJumpBanner{gap:8px}#signJumpBanner .jump-info{max-width:none}}
 #message{padding:12px;background:#f1f5fa;border-radius:8px;color:#285078;white-space:pre-wrap}
 .small{font-size:12px;color:#637387}footer{text-align:center;padding:12px;font-size:12px;color:#647487}
 #renderZone{position:absolute;left:0;top:0;z-index:-1;width:800px;background:white;pointer-events:none}
@@ -57,6 +73,7 @@ body.has-sign-cta main{padding-bottom:135px}
   #signJumpBanner .jump-info{max-width:160px}
 }
 @media(max-width:600px){header{align-items:flex-start;flex-direction:column}.panel{padding:11px}button{padding:9px 11px}}
+#topPageNav[hidden],#sheetWrap[hidden],#pageControls[hidden],#signJumpBanner[hidden],#formArea[hidden],#doneArea[hidden]{display:none!important}
 </style></head><body>
 <header><strong>BESTMOM | 베스트맘</strong><span id="status">전자계약 확인</span></header>
 <main><div class="panel"><strong id="docName">계약서를 불러오는 중입니다.</strong><div class="small">모든 페이지를 확인하신 후 아래에서 서명해 주세요.</div></div>
@@ -67,7 +84,7 @@ body.has-sign-cta main{padding-bottom:135px}
 <h3>계약 내용 확인 및 전자서명</h3>
 <div id="consentArea" hidden><p>개인정보 항목별로 동의 또는 거부를 선택해 주세요.</p><div id="consentRows"></div></div>
 <label for="signerName">서명자 성명</label><input id="signerName" type="text" placeholder="계약서의 산모 성명" autocomplete="name" maxlength="80">
-<label>전자서명</label><canvas id="signPad" width="850" height="270"></canvas>
+<label for="signPad">전자서명</label><div class="small" style="margin-bottom:8px">아래 서명란에 손가락 또는 마우스로 서명해 주세요.</div><canvas id="signPad" width="1000" height="400" aria-label="전자서명 입력 영역"></canvas>
 <div class="row" style="justify-content:flex-end"><button type="button" id="clear">서명 지우기</button></div>
 <label style="font-weight:400"><input type="checkbox" id="agree"> 계약서 전체 내용을 확인했고, 위 서명을 본 문서의 모든 산모 서명란에 적용하는 데 동의합니다.</label>
 <button class="primary" id="complete" type="button">서명 완료 · 계약서 제출</button>
@@ -110,32 +127,41 @@ async function init(){
  }
  try{var r=await fetch(endPoint+'?action=preview&token='+encodeURIComponent(token),{cache:'no-store'}),obj=await r.json();if(!r.ok)throw Error(obj.error);
  doc=obj;rawPages=obj.snapshot.pages;css=obj.snapshot.css;
- var style=document.createElement('style');style.textContent=css+'\nbody.signer .paper{display:block!important}';document.head.appendChild(style);
+ var style=document.createElement('style');style.textContent=css+'\nbody.signer .paper{display:block!important}';document.head.insertBefore(style,$('signerStyles'));
  $('docName').textContent=obj.motherName+' 산모님 · '+(obj.kind==='private'?'일반 서비스':'정부 바우처')+' 이용계약서';
  $('signerName').value=obj.motherName;
  $('status').textContent=obj.status==='signed'?'서명 완료':'서명 대기';
  $('formArea').hidden=obj.status==='signed';$('doneArea').hidden=obj.status!=='signed';
  $('signJumpBanner').hidden=obj.status!=='pending';document.body.classList.toggle('has-sign-cta',obj.status==='pending');
  $('topPageNav').hidden=false;
- if(obj.status==='signed')$('pdfLink').href=signedDocLink();
+ if(obj.status==='signed'){$('pdfLink').href=signedDocLink();$('sheetWrap').hidden=true;$('pageControls').hidden=true;$('topPageNav').hidden=true;document.querySelector('.panel .small').textContent='서명이 완료된 계약서는 아래 PDF에서 확인하실 수 있습니다.';}
  if(obj.kind!=='private'&&obj.status!=='signed'){ $('consentArea').hidden=false;var names=['개인정보 처리','고유식별정보 처리','민감정보 처리','제3자 제공'];
  $('consentRows').innerHTML=names.map((name,i)=>'<div class="consent">'+(i+1)+'. '+name+'<div class="row"><label><input type="radio" name="con'+i+'" value="yes"> 동의</label><label><input type="radio" name="con'+i+'" value="no"> 거부</label></div></div>').join('') }
- selectPage(0);window.addEventListener('resize',()=>selectPage(idx));
+ if(obj.status!=='signed'){selectPage(0);window.addEventListener('resize',()=>selectPage(idx));}
  }catch(e){$('docName').textContent='계약서를 열 수 없습니다.';$('formArea').hidden=true;$('pageControls').hidden=true;$('topPageNav').hidden=true;$('signJumpBanner').hidden=true;document.getElementById('sheetWrap').hidden=true;document.querySelector('.panel .small').textContent=String(e?.message||'링크 유효기간을 확인해 주세요.');}
 }
 $('prev').onclick=$('topPrev').onclick=()=>{selectPage(idx-1);$('topPageNav').scrollIntoView({behavior:'smooth',block:'start'})};$('next').onclick=$('topNext').onclick=()=>{selectPage(idx+1);$('topPageNav').scrollIntoView({behavior:'smooth',block:'start'})};
 $('goToSignature').onclick=()=>{$('formArea').scrollIntoView({behavior:'smooth',block:'start'});};
-var cv=$('signPad'),ctx=cv.getContext('2d'),drag=false;
-ctx.strokeStyle='#111';ctx.lineWidth=3.2;ctx.lineCap='round';ctx.lineJoin='round';
-function pt(e){var r=cv.getBoundingClientRect();return [(e.clientX-r.left)*cv.width/r.width,(e.clientY-r.top)*cv.height/r.height]}
-cv.addEventListener('pointerdown',e=>{drag=true;marked=true;cv.setPointerCapture(e.pointerId);ctx.beginPath();ctx.moveTo(...pt(e))});
-cv.addEventListener('pointermove',e=>{if(drag){ctx.lineTo(...pt(e));ctx.stroke()}});
-cv.addEventListener('pointerup',()=>{drag=false});cv.addEventListener('pointercancel',()=>{drag=false});
-$('clear').onclick=()=>{ctx.clearRect(0,0,cv.width,cv.height);marked=false};
+var cv=$('signPad'),ctx=cv.getContext('2d',{willReadFrequently:true}),activePointer=null,startPoint=null,lastPoint=null;
+ctx.strokeStyle='#111';ctx.lineCap='round';ctx.lineJoin='round';
+function pt(e){var r=cv.getBoundingClientRect();return [Math.max(0,Math.min(cv.width,(e.clientX-r.left)*cv.width/r.width)),Math.max(0,Math.min(cv.height,(e.clientY-r.top)*cv.height/r.height))]}
+cv.addEventListener('pointerdown',e=>{if(activePointer!==null||e.button!==0)return;e.preventDefault();activePointer=e.pointerId;cv.setPointerCapture(e.pointerId);startPoint=lastPoint=pt(e);ctx.lineWidth=2.2*cv.width/cv.getBoundingClientRect().width});
+cv.addEventListener('pointermove',e=>{if(e.pointerId!==activePointer)return;e.preventDefault();var next=pt(e);if(Math.hypot(next[0]-lastPoint[0],next[1]-lastPoint[1])<0.8)return;ctx.beginPath();ctx.moveTo(...lastPoint);ctx.lineTo(...next);ctx.stroke();lastPoint=next;marked=true});
+function endStroke(e){if(e.pointerId===activePointer){activePointer=null;startPoint=lastPoint=null}}
+cv.addEventListener('pointerup',endStroke);cv.addEventListener('pointercancel',endStroke);cv.addEventListener('lostpointercapture',endStroke);
+$('clear').onclick=()=>{ctx.clearRect(0,0,cv.width,cv.height);marked=false;activePointer=null};
+function croppedSignature(){
+ var pixels=ctx.getImageData(0,0,cv.width,cv.height).data,left=cv.width,top=cv.height,right=-1,bottom=-1;
+ for(var y=0;y<cv.height;y++)for(var x=0;x<cv.width;x++)if(pixels[(y*cv.width+x)*4+3]>20){left=Math.min(left,x);right=Math.max(right,x);top=Math.min(top,y);bottom=Math.max(bottom,y)}
+ if(right<left||bottom<top||Math.max(right-left,bottom-top)<8)throw Error('서명란에 서명을 입력해 주세요.');
+ var pad=10;left=Math.max(0,left-pad);top=Math.max(0,top-pad);right=Math.min(cv.width-1,right+pad);bottom=Math.min(cv.height-1,bottom+pad);
+ var crop=document.createElement('canvas');crop.width=right-left+1;crop.height=bottom-top+1;crop.getContext('2d').drawImage(cv,left,top,crop.width,crop.height,0,0,crop.width,crop.height);
+ return {url:crop.toDataURL('image/png'),width:crop.width,height:crop.height};
+}
 function setPdfInputs(page,consents,img){
  page.querySelectorAll('input[data-consent]').forEach(r=>{r.checked=consents[r.dataset.consent]===r.value});
  page.querySelectorAll('.sigbutton').forEach(x=>x.remove());
- page.querySelectorAll('.signline').forEach(x=>{x.innerHTML='';var image=document.createElement('img');image.src=img;image.alt='산모 전자서명';x.appendChild(image)});
+ page.querySelectorAll('.signline').forEach(x=>{x.innerHTML='';var image=document.createElement('img');image.src=img.url;image.alt='산모 전자서명';var ratio=Math.min(125/img.width,37/img.height);image.style.setProperty('width',Math.max(1,img.width*ratio)+'px','important');image.style.setProperty('height',Math.max(1,img.height*ratio)+'px','important');image.style.setProperty('max-width','100%','important');image.style.setProperty('max-height','none','important');image.style.setProperty('flex-shrink','0','important');x.appendChild(image)});
  page.querySelectorAll('button').forEach(x=>x.remove());
  }
 async function makePdf(consents,img){
@@ -147,14 +173,22 @@ async function makePdf(consents,img){
  for(var i=0;i<rawPages.length;i++){
   var holder=document.createElement('div');holder.innerHTML=rawPages[i];ensureClean(holder);var paper=holder.querySelector('.paper');if(!paper)throw Error('계약서 페이지 오류');
   setPdfInputs(paper,consents,img);stage.appendChild(paper);
-  paper.style.display='block';paper.style.width='794px';paper.style.height='1123px';paper.style.minHeight='1123px';paper.style.maxHeight='1123px';
+  paper.style.display='block';paper.style.width='794px';paper.style.height='1123px';paper.style.minHeight='1123px';paper.style.maxHeight='1123px';paper.style.setProperty('box-sizing','border-box','important');
   paper.style.setProperty('transform','none','important');paper.style.setProperty('margin','0','important');
   await Promise.all(Array.from(paper.querySelectorAll('img')).map(image=>image.complete?Promise.resolve():new Promise(resolve=>{image.addEventListener('load',resolve,{once:true});image.addEventListener('error',resolve,{once:true})})));
-  var c=await window.html2canvas(paper,{backgroundColor:'#fff',scale:1.85,logging:false,useCORS:true,width:794,height:1123,windowWidth:1280,windowHeight:1600,scrollX:0,scrollY:0,
-    onclone:function(cloned){var exportPaper=cloned.querySelector('#renderZone .paper');if(exportPaper){exportPaper.style.setProperty('transform','none','important');exportPaper.style.setProperty('margin','0','important');}}});
+  var c;
+  try{c=await window.html2canvas(paper,{backgroundColor:'#fff',scale:2.15,logging:false,useCORS:true,width:794,height:1123,windowWidth:1280,windowHeight:1600,scrollX:0,scrollY:0,
+    onclone:async function(cloned){var exportPaper=cloned.querySelector('#renderZone .paper');if(!exportPaper)throw Error('PDF 페이지를 준비하지 못했습니다.');
+      exportPaper.style.setProperty('transform','none','important');exportPaper.style.setProperty('margin','0','important');
+      if(cloned.fonts?.ready)await cloned.fonts.ready;
+      var content=exportPaper.querySelector('.page-content'),footer=exportPaper.querySelector('.footer');
+      if(content&&content.scrollHeight>content.clientHeight+4)throw Error((i+1)+'쪽 계약 내용이 A4 영역을 넘었습니다. 베스트맘에 계약서 확인을 요청해 주세요.');
+      if(content&&footer&&content.lastElementChild&&content.lastElementChild.getBoundingClientRect().bottom>footer.getBoundingClientRect().top+2)throw Error((i+1)+'쪽 계약 내용과 하단이 겹칩니다. 베스트맘에 계약서 확인을 요청해 주세요.');
+    }});
+  }finally{paper.remove()}
   if(i)pdf.addPage('a4','portrait');
-  pdf.addImage(c.toDataURL('image/jpeg',.91),'JPEG',0,0,210,297,undefined,'FAST');
-  paper.remove();
+  pdf.addImage(c.toDataURL('image/jpeg',.95),'JPEG',0,0,210,297,undefined,'FAST');
+  c.width=0;c.height=0;
  }
  return pdf.output('datauristring').split(',')[1];
 }
@@ -164,12 +198,12 @@ $('complete').onclick=async()=>{
  var who=$('signerName').value.trim();if(!who)throw Error('서명자 성명을 입력해 주세요.');
  if(who!==doc.motherName&&!confirm('계약서의 산모명과 입력한 이름이 다릅니다. 대리인 서명인지 확인해 주세요. 계속할까요?'))return;
  var consents={};if(doc.kind!=='private'){for(var i=0;i<4;i++){var chosen=document.querySelector('input[name=con'+i+']:checked');if(!chosen)throw Error('개인정보 동의 항목 4개를 모두 선택해 주세요.');consents[i]=chosen.value}}
- var sig=cv.toDataURL('image/png');
+ var sig=croppedSignature();
  $('complete').disabled=true;mark('서명된 계약서 PDF를 생성하고 있습니다. 창을 닫지 말아 주세요.');
  var pdf=await makePdf(consents,sig);
  mark('서버에 계약서 PDF를 저장하고 있습니다.');
- var response=await api('sign',{token:token,signerName:who,signature:sig,consents:consents,accepted:true,applyAll:true,pdfBase64:pdf,clientTime:new Date().toISOString()});
- $('formArea').hidden=true;$('doneArea').hidden=false;$('signJumpBanner').hidden=true;document.body.classList.remove('has-sign-cta');$('pdfLink').href=signedDocLink();$('status').textContent='서명 완료';
+ var response=await api('sign',{token:token,signerName:who,signature:sig.url,consents:consents,accepted:true,applyAll:true,pdfBase64:pdf,clientTime:new Date().toISOString()});
+ $('formArea').hidden=true;$('doneArea').hidden=false;$('signJumpBanner').hidden=true;$('sheetWrap').hidden=true;$('pageControls').hidden=true;$('topPageNav').hidden=true;document.body.classList.remove('has-sign-cta');$('pdfLink').href=signedDocLink();$('status').textContent='서명 완료';document.querySelector('.panel .small').textContent='서명이 완료된 계약서는 아래 PDF에서 확인하실 수 있습니다.';$('doneArea').scrollIntoView({behavior:'smooth',block:'start'});
  }catch(e){mark('오류: '+e.message)}finally{$('complete').disabled=false}
 };
 init();
