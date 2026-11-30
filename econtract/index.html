@@ -189,7 +189,7 @@ function pdfTextLayout(paper,pageNumber){
   var style=view.getComputedStyle(el);if(style.visibility==='hidden'||style.visibility==='collapse'||style.display==='none')continue;
   if(style.color==='transparent'||style.color==='rgba(0, 0, 0, 0)')continue;
   var boundary=el.closest('td,th,.text-block')||el.closest('.page-content,.footer')||paper;
-  var bounds=relative(boundary.getBoundingClientRect());
+  var bounds=relative(boundary.getBoundingClientRect()),outer=relative((el.closest('.page-content,.footer')||paper).getBoundingClientRect());
   var font=(style.fontStyle==='normal'?'':style.fontStyle+' ')+style.fontWeight+' '+style.fontSize+' '+style.fontFamily;
   var current=null;
   for(var part of segments(node.nodeValue)){
@@ -198,7 +198,7 @@ function pdfTextLayout(paper,pageNumber){
    var rect=Array.from(range.getClientRects()).find(b=>b.width>0.05&&b.height>0.05);
    if(!rect){if(!/^[\s\u200B-\u200F\u2060\uFEFF\u00AD]+$/.test(part.text))fail();continue}
    var box=relative(rect),visible=!/^\s+$/.test(part.text);
-   if(visible&&(box.x<bounds.x-1.5||box.right>bounds.right+1.5||box.x<-0.5||box.right>origin.width+0.5||box.y< -0.5||box.bottom>origin.height+0.5))fail();
+   if(visible&&(box.x<bounds.x-1.5||box.right>bounds.right+1.5||box.x<outer.x-1.5||box.right>outer.right+1.5||box.x<-0.5||box.right>origin.width+0.5||box.y< -0.5||box.bottom>origin.height+0.5))fail();
    var unit={text:visible?part.text:' ',...box};
    if(current&&Math.abs(current.y-box.y)<0.6&&Math.abs(current.bottom-box.bottom)<0.6&&box.x>=current.right-1.5&&box.x<=current.right+2){
     current.text+=unit.text;current.right=Math.max(current.right,box.right);current.units.push(unit);
@@ -274,7 +274,7 @@ async function makePdf(consents,img){
   setPdfInputs(paper,consents,img);stage.appendChild(paper);
   paper.style.display='block';paper.style.width='794px';paper.style.height='1123px';paper.style.minHeight='1123px';paper.style.maxHeight='1123px';paper.style.setProperty('box-sizing','border-box','important');
   paper.style.setProperty('transform','none','important');paper.style.setProperty('margin','0','important');
-  await Promise.all(Array.from(paper.querySelectorAll('img')).map(image=>image.complete?Promise.resolve():new Promise(resolve=>{image.addEventListener('load',resolve,{once:true});image.addEventListener('error',resolve,{once:true})})));
+  await Promise.all(Array.from(paper.querySelectorAll('img')).map(async image=>{if(!image.complete)await new Promise((resolve,reject)=>{image.addEventListener('load',resolve,{once:true});image.addEventListener('error',()=>reject(Error((i+1)+'쪽 직인 또는 서명 이미지를 불러오지 못했습니다.')),{once:true})});if(!image.naturalWidth)throw Error((i+1)+'쪽 직인 또는 서명 이미지를 불러오지 못했습니다.')}));
   var c,layout;
   try{c=await window.html2canvas(paper,{backgroundColor:'#fff',scale:2.15,logging:false,useCORS:true,width:794,height:1123,windowWidth:1280,windowHeight:1600,scrollX:0,scrollY:0,
     onclone:async function(cloned){var exportPaper=cloned.querySelector('#renderZone .paper');if(!exportPaper)throw Error('PDF 페이지를 준비하지 못했습니다.');
