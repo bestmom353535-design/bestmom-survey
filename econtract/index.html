@@ -82,6 +82,9 @@ body.has-sign-cta main{padding-bottom:135px}
 }
 @media(max-width:600px){header{align-items:flex-start;flex-direction:column}.panel{padding:11px}button{padding:9px 11px}}
 #topPageNav[hidden],#sheetWrap[hidden],#pageControls[hidden],#signJumpBanner[hidden],#formArea[hidden],#doneArea[hidden]{display:none!important}
+body.contract-signed main>.panel:first-child,body.contract-signed footer{display:none!important}
+body.contract-signed #doneArea{max-width:600px;margin:24px auto;text-align:center;padding:18px}
+body.contract-signed #doneArea .btn{display:block;background:#194b78;color:#fff;text-decoration:none;border-color:#194b78;padding:14px}
 </style></head><body>
 <header><strong>BESTMOM | 베스트맘</strong><span id="status">전자계약 확인</span></header>
 <main><div class="panel"><strong id="docName">계약서를 불러오는 중입니다.</strong><div class="small">모든 페이지를 확인하신 후 아래에서 서명해 주세요.</div></div>
@@ -97,7 +100,7 @@ body.has-sign-cta main{padding-bottom:135px}
 <label style="font-weight:400"><input type="checkbox" id="agree"> 계약서 전체 내용을 확인했고, 위 서명을 본 문서의 모든 산모 서명란에 적용하는 데 동의합니다.</label>
 <button class="primary" id="complete" type="button">서명 완료 · 계약서 제출</button>
 <div id="message" style="margin-top:12px" aria-live="polite"></div></section>
-<section class="panel" id="doneArea" hidden><h3>전자서명이 완료되었습니다.</h3><p>서명한 계약서를 확인하고 PDF로 저장할 수 있습니다.</p><a id="pdfLink" class="btn" target="_blank" rel="noopener">계약서 PDF 확인 · 다운로드</a></section>
+<section class="panel" id="doneArea" hidden><a id="pdfLink" class="btn" target="_blank" rel="noopener">계약서 확인 · 다운로드</a></section>
 </main>
 <div id="signJumpBanner" hidden role="region" aria-label="전자서명 바로가기"><div class="jump-info"><strong>서명란은 아래에 있어요</strong>계약서 내용을 확인한 뒤 서명해 주세요.</div><button type="button" id="goToSignature">서명하러 가기 ↓</button></div>
 <footer>베스트맘 산모·신생아 건강관리 서비스</footer>
@@ -142,7 +145,7 @@ async function init(){
  $('formArea').hidden=obj.status==='signed';$('doneArea').hidden=obj.status!=='signed';
  $('signJumpBanner').hidden=obj.status!=='pending';document.body.classList.toggle('has-sign-cta',obj.status==='pending');
  $('topPageNav').hidden=false;
- if(obj.status==='signed'){$('pdfLink').href=signedDocLink();$('sheetWrap').hidden=true;$('pageControls').hidden=true;$('topPageNav').hidden=true;document.querySelector('.panel .small').textContent='서명이 완료된 계약서는 아래 PDF에서 확인하실 수 있습니다.';}
+ if(obj.status==='signed'){$('pdfLink').href=signedDocLink();$('sheetWrap').hidden=true;$('pageControls').hidden=true;$('topPageNav').hidden=true;document.body.classList.add('contract-signed');}
  if(obj.kind!=='private'&&obj.status!=='signed'){ $('consentArea').hidden=false;var names=['개인정보 처리','고유식별정보 처리','민감정보 처리','제3자 제공'];
  $('consentRows').innerHTML=names.map((name,i)=>'<div class="consent">'+(i+1)+'. '+name+'<div class="row"><label><input type="radio" name="con'+i+'" value="yes"> 동의</label><label><input type="radio" name="con'+i+'" value="no"> 거부</label></div></div>').join('') }
  if(obj.status!=='signed'){selectPage(0);window.addEventListener('resize',()=>selectPage(idx));}
@@ -265,6 +268,17 @@ function paintPdfText(canvas,layout){
  ctx.restore();
 }
 
+// Never reuse html2canvas's transformed drawing context. Compose on a new,
+// pixel-sized canvas, then map the measured DOM coordinates exactly once.
+function composeContractPage(background,layout){
+ if(!layout||Math.abs(layout.width-794)>2||Math.abs(layout.height-1123)>2)throw Error('계약서 용지 크기가 올바르지 않습니다.');
+ if(!background.width||!background.height||Math.abs(background.width/background.height-layout.width/layout.height)>.003)throw Error('계약서 이미지 비율 오류');
+ var output=document.createElement('canvas');output.width=background.width;output.height=background.height;
+ var out=output.getContext('2d');out.setTransform(1,0,0,1,0,0);out.fillStyle='#fff';out.fillRect(0,0,output.width,output.height);out.drawImage(background,0,0);
+ paintPdfText(output,layout);
+ return output;
+}
+
 async function makePdf(consents,img){
  if(!window.html2canvas||!window.jspdf?.jsPDF)throw Error('PDF 생성 라이브러리를 불러오지 못했습니다. 인터넷 연결을 확인해 주세요.');
  var pdf=new window.jspdf.jsPDF({orientation:'portrait',unit:'mm',format:'a4',compress:true});
@@ -290,10 +304,11 @@ async function makePdf(consents,img){
       for(var el of [exportPaper,...exportPaper.querySelectorAll('*')])el.style.setProperty('color','transparent','important');
     }});
   }finally{paper.remove()}
-  paintPdfText(c,layout);
-  if(i)pdf.addPage('a4','portrait');
-  pdf.addImage(c.toDataURL('image/jpeg',.88),'JPEG',0,0,210,297,undefined,'FAST');
+  var finished=composeContractPage(c,layout);
   c.width=0;c.height=0;
+  if(i)pdf.addPage('a4','portrait');
+  pdf.addImage(finished.toDataURL('image/jpeg',.91),'JPEG',0,0,210,297,undefined,'FAST');
+  finished.width=0;finished.height=0;
  }
  return pdf.output('datauristring').split(',')[1];
 }
@@ -304,15 +319,15 @@ $('complete').onclick=async()=>{
  if(who!==doc.motherName&&!confirm('계약서의 산모명과 입력한 이름이 다릅니다. 대리인 서명인지 확인해 주세요. 계속할까요?'))return;
  var consents={};if(doc.kind!=='private'){for(var i=0;i<4;i++){var chosen=document.querySelector('input[name=con'+i+']:checked');if(!chosen)throw Error('개인정보 동의 항목 4개를 모두 선택해 주세요.');consents[i]=chosen.value}}
  var sig=croppedSignature();
- $('complete').disabled=true;mark('서명된 계약서 PDF를 생성하고 있습니다. 창을 닫지 말아 주세요.');
+ $('complete').disabled=true;mark('계약서를 저장하고 있습니다. 창을 닫지 말아 주세요.');
  var pdf=await makePdf(consents,sig);
- mark('서버에 계약서 PDF를 저장하고 있습니다.');
+ mark('계약서를 저장하고 있습니다.');
  try{await api('sign',{token:token,signerName:who,signature:sig.url,consents:consents,accepted:true,applyAll:true,pdfBase64:pdf,clientTime:new Date().toISOString()});}catch(saveError){
   // Verify authoritative status without automatically submitting twice.
   var status=await fetch(endPoint+'?action=preview&token='+encodeURIComponent(token),{cache:'no-store'}).then(r=>r.ok?r.json():null).catch(()=>null);
   if(status?.status!=='signed')throw saveError;
  }
- $('formArea').hidden=true;$('doneArea').hidden=false;$('signJumpBanner').hidden=true;$('sheetWrap').hidden=true;$('pageControls').hidden=true;$('topPageNav').hidden=true;document.body.classList.remove('has-sign-cta');$('pdfLink').href=signedDocLink();$('status').textContent='서명 완료';document.querySelector('.panel .small').textContent='서명이 완료된 계약서는 아래 PDF에서 확인하실 수 있습니다.';$('doneArea').scrollIntoView({behavior:'smooth',block:'start'});
+ $('formArea').hidden=true;$('doneArea').hidden=false;$('signJumpBanner').hidden=true;$('sheetWrap').hidden=true;$('pageControls').hidden=true;$('topPageNav').hidden=true;document.body.classList.remove('has-sign-cta');$('pdfLink').href=signedDocLink();$('status').textContent='서명 완료';document.body.classList.add('contract-signed');$('doneArea').scrollIntoView({behavior:'smooth',block:'start'});
  }catch(e){mark('오류: '+(e.message||'서명 제출 실패')+' · 입력한 서명은 유지됩니다. 다시 제출하거나 베스트맘에 문의해 주세요.')}finally{$('complete').disabled=false}
 };
 init();
