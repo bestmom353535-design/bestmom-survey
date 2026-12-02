@@ -110,7 +110,7 @@ var params=new URLSearchParams(location.search),token=params.get('t')||params.ge
 var $=id=>document.getElementById(id);
 var mark=m=>{$('message').textContent=m;};
 function esc(s){return String(s||'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]))}
-async function api(action,body){var r=await fetch(endPoint+'?action='+action,{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify(body)}),v=await r.json();if(!r.ok)throw new Error(v.error||'서버 오류');return v}
+async function api(action,body){var r=await fetch(endPoint+'?action='+action,{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify(body)}),v=await r.json().catch(()=>null);if(!r.ok||!v||v.error)throw new Error(v?.error||'서버 응답 오류 (HTTP '+r.status+')');return v}
 function ensureClean(el){el.querySelectorAll('script,iframe,object,embed').forEach(e=>e.remove());el.querySelectorAll('*').forEach(e=>{Array.from(e.attributes).forEach(a=>{if(/^on/i.test(a.name)||/javascript:/i.test(a.value))e.removeAttribute(a.name)})})}
 function selectPage(n){
  idx=Math.max(0,Math.min(rawPages.length-1,n));
@@ -240,16 +240,15 @@ function paintPdfText(canvas,layout){
   if(!Number.isFinite(ascent)||!Number.isFinite(descent)){var size=Number.parseFloat(ctx.font.match(/(\d+(?:\.\d+)?)px/)?.[1]||'12');ascent=size*.82;descent=size*.22}
   var leftInk=Math.max(0,metric.actualBoundingBoxLeft||0),rightInk=Math.max(metric.width,metric.actualBoundingBoxRight||0);
   var scaleX=Math.min(1,width/Math.max(.01,leftInk+rightInk));
-  if(scaleX<.86)throw Error('글꼴 폭이 계약서와 일치하지 않아 PDF 생성을 중단했습니다. 베스트맘에 문의해 주세요.');
   var baseline=box.y+(height-ascent-descent)/2+ascent;
   var inkAscent=metric.actualBoundingBoxAscent,inkDescent=metric.actualBoundingBoxDescent;
+  var scaleY=1;
   if(Number.isFinite(inkAscent)&&Number.isFinite(inkDescent)){
-   var minBaseline=box.y-.6+inkAscent,maxBaseline=box.bottom+.6-inkDescent;
-   if(minBaseline>maxBaseline)throw Error('글자 높이가 계약서와 일치하지 않아 PDF 생성을 중단했습니다. 베스트맘에 문의해 주세요.');
+   scaleY=Math.min(1,height/Math.max(.01,inkAscent+inkDescent));
+   var minBaseline=box.y+inkAscent*scaleY,maxBaseline=box.bottom-inkDescent*scaleY;
    baseline=Math.max(minBaseline,Math.min(maxBaseline,baseline));
   }
-  ctx.save();ctx.beginPath();ctx.rect(box.x,box.y-.6,width,height+1.2);ctx.clip();
-  ctx.translate(box.x+leftInk*scaleX,baseline);ctx.scale(scaleX,1);ctx.fillText(text,0,0);ctx.restore();
+  ctx.save();ctx.translate(box.x+leftInk*scaleX,baseline);ctx.scale(scaleX,scaleY);ctx.fillText(text,0,0);ctx.restore();
  }
  for(var run of layout.runs){
   ctx.font=run.font;ctx.fillStyle=run.color;
@@ -276,7 +275,7 @@ async function makePdf(consents,img){
   paper.style.setProperty('transform','none','important');paper.style.setProperty('margin','0','important');
   await Promise.all(Array.from(paper.querySelectorAll('img')).map(async image=>{if(!image.complete)await new Promise((resolve,reject)=>{image.addEventListener('load',resolve,{once:true});image.addEventListener('error',()=>reject(Error((i+1)+'쪽 직인 또는 서명 이미지를 불러오지 못했습니다.')),{once:true})});if(!image.naturalWidth)throw Error((i+1)+'쪽 직인 또는 서명 이미지를 불러오지 못했습니다.')}));
   var c,layout;
-  try{c=await window.html2canvas(paper,{backgroundColor:'#fff',scale:2.15,logging:false,useCORS:true,width:794,height:1123,windowWidth:1280,windowHeight:1600,scrollX:0,scrollY:0,
+  try{c=await window.html2canvas(paper,{backgroundColor:'#fff',scale:1.8,logging:false,useCORS:true,width:794,height:1123,windowWidth:1280,windowHeight:1600,scrollX:0,scrollY:0,
     onclone:async function(cloned){var exportPaper=cloned.querySelector('#renderZone .paper');if(!exportPaper)throw Error('PDF 페이지를 준비하지 못했습니다.');
       exportPaper.style.setProperty('transform','none','important');exportPaper.style.setProperty('margin','0','important');
       if(cloned.fonts?.ready)await cloned.fonts.ready;
@@ -290,7 +289,7 @@ async function makePdf(consents,img){
   }finally{paper.remove()}
   paintPdfText(c,layout);
   if(i)pdf.addPage('a4','portrait');
-  pdf.addImage(c.toDataURL('image/jpeg',.95),'JPEG',0,0,210,297,undefined,'FAST');
+  pdf.addImage(c.toDataURL('image/jpeg',.88),'JPEG',0,0,210,297,undefined,'FAST');
   c.width=0;c.height=0;
  }
  return pdf.output('datauristring').split(',')[1];
@@ -305,9 +304,13 @@ $('complete').onclick=async()=>{
  $('complete').disabled=true;mark('서명된 계약서 PDF를 생성하고 있습니다. 창을 닫지 말아 주세요.');
  var pdf=await makePdf(consents,sig);
  mark('서버에 계약서 PDF를 저장하고 있습니다.');
- var response=await api('sign',{token:token,signerName:who,signature:sig.url,consents:consents,accepted:true,applyAll:true,pdfBase64:pdf,clientTime:new Date().toISOString()});
+ try{await api('sign',{token:token,signerName:who,signature:sig.url,consents:consents,accepted:true,applyAll:true,pdfBase64:pdf,clientTime:new Date().toISOString()});}catch(saveError){
+  // Verify authoritative status without automatically submitting twice.
+  var status=await fetch(endPoint+'?action=preview&token='+encodeURIComponent(token),{cache:'no-store'}).then(r=>r.ok?r.json():null).catch(()=>null);
+  if(status?.status!=='signed')throw saveError;
+ }
  $('formArea').hidden=true;$('doneArea').hidden=false;$('signJumpBanner').hidden=true;$('sheetWrap').hidden=true;$('pageControls').hidden=true;$('topPageNav').hidden=true;document.body.classList.remove('has-sign-cta');$('pdfLink').href=signedDocLink();$('status').textContent='서명 완료';document.querySelector('.panel .small').textContent='서명이 완료된 계약서는 아래 PDF에서 확인하실 수 있습니다.';$('doneArea').scrollIntoView({behavior:'smooth',block:'start'});
- }catch(e){mark('오류: '+e.message)}finally{$('complete').disabled=false}
+ }catch(e){mark('오류: '+(e.message||'서명 제출 실패')+' · 입력한 서명은 유지됩니다. 다시 제출하거나 베스트맘에 문의해 주세요.')}finally{$('complete').disabled=false}
 };
 init();
 })();
