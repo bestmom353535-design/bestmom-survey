@@ -228,7 +228,10 @@ function pdfTextLayout(paper,pageNumber){
 function paintPdfText(canvas,layout){
  var ctx=canvas.getContext('2d');
  if(!ctx||!layout?.runs?.length)throw Error('PDF 글자 생성에 실패했습니다.');
- ctx.save();ctx.scale(canvas.width/layout.width,canvas.height/layout.height);
+ ctx.save();
+ // html2canvas leaves its own scale/translation on this context. Replace it,
+ // rather than multiplying it again, so text and table geometry share A4 coordinates.
+ ctx.setTransform(canvas.width/layout.width,0,0,canvas.height/layout.height,0,0);
  ctx.textAlign='left';ctx.textBaseline='alphabetic';ctx.direction='ltr';
  if('fontKerning' in ctx)ctx.fontKerning='normal';
  if('letterSpacing' in ctx)ctx.letterSpacing='0px';
