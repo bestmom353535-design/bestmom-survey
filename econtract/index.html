@@ -85,6 +85,11 @@ body.has-sign-cta main{padding-bottom:135px}
 body.contract-signed main>.panel:first-child,body.contract-signed footer{display:none!important}
 body.contract-signed #doneArea{max-width:600px;margin:24px auto;text-align:center;padding:18px}
 body.contract-signed #doneArea .btn{display:block;background:#194b78;color:#fff;text-decoration:none;border-color:#194b78;padding:14px}
+#sheet .bm-consent-choice{outline:2px solid #ead58a;outline-offset:3px;border-radius:4px;background:#fffbee;cursor:pointer}
+#sheet .bm-consent-choice label{cursor:pointer;touch-action:manipulation}
+#sheet .bm-consent-choice input{accent-color:#194b78;cursor:pointer;pointer-events:auto}
+#sheet .bm-consent-choice.bm-consent-answered{outline-color:#e8dca9;background:transparent}
+@media(max-width:700px){#sheet .bm-consent-choice label{display:inline-flex!important;align-items:center;min-height:40px;padding:0 10px;margin:0!important;gap:5px}#sheet .bm-consent-choice input{width:18px!important;height:18px!important}}
 </style></head><body>
 <header><strong>BESTMOM | 베스트맘</strong><span id="status">전자계약 확인</span></header>
 <main><div class="panel"><strong id="docName">계약서를 불러오는 중입니다.</strong><div class="small">모든 페이지를 확인하신 후 아래에서 서명해 주세요.</div></div>
@@ -93,7 +98,7 @@ body.contract-signed #doneArea .btn{display:block;background:#194b78;color:#fff;
 <div class="row panel" id="pageControls"><button id="prev">〈 이전</button><b id="counter"></b><button id="next">다음 〉</button></div>
 <section class="panel" id="formArea" hidden>
 <h3>계약 내용 확인 및 전자서명</h3>
-<div id="consentArea" hidden><p>개인정보 항목별로 동의 또는 거부를 선택해 주세요.</p><div id="consentRows"></div></div>
+
 <label for="signerName">서명자 성명</label><input id="signerName" type="text" placeholder="계약서의 산모 성명" autocomplete="name" maxlength="80">
 <label for="signPad">전자서명</label><div class="small" style="margin-bottom:8px">아래 서명란에 손가락 또는 마우스로 서명해 주세요.</div><canvas id="signPad" width="1000" height="400" aria-label="전자서명 입력 영역"></canvas>
 <div class="row" style="justify-content:flex-end"><button type="button" id="clear">서명 지우기</button></div>
@@ -111,6 +116,7 @@ body.contract-signed #doneArea .btn{display:block;background:#194b78;color:#fff;
 (function(){
 var params=new URLSearchParams(location.search),token=params.get('t')||params.get('token')||'',endPoint='https://chbxwvsetyvzhxdfmzdj.supabase.co/functions/v1/bestmom-econtract',rawPages=[],css='',idx=0,doc=null,marked=false,signature='';
 var $=id=>document.getElementById(id);
+var inlineConsents={},consentPageIndex={};
 var mark=m=>{$('message').textContent=m;};
 function esc(s){return String(s||'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]))}
 async function api(action,body){var r=await fetch(endPoint+'?action='+action,{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify(body)}),v=await r.json().catch(()=>null);if(!r.ok||!v||v.error)throw new Error(v?.error||'서버 응답 오류 (HTTP '+r.status+')');return v}
@@ -120,6 +126,14 @@ function selectPage(n){
  var sheet=$('sheet');sheet.innerHTML=rawPages[idx];ensureClean(sheet);
  sheet.querySelector('.paper')?.classList.add('current');
  sheet.querySelectorAll('button,input').forEach(e=>e.disabled=true);
+ if(doc?.kind!=='private'&&doc?.status==='pending'){
+  sheet.querySelectorAll('input[type=radio][data-consent]').forEach(r=>{
+   var key=r.dataset.consent;if(!/^[0-3]$/.test(key)||!['yes','no'].includes(r.value))return;
+   r.disabled=false;r.checked=inlineConsents[key]===r.value;
+   var group=r.closest('.options')||r.closest('label');
+   if(group){group.classList.add('bm-consent-choice');group.classList.toggle('bm-consent-answered',!!inlineConsents[key]);}
+  });
+ }
  var width=794,height=1123,mobile=window.matchMedia('(max-width:700px)').matches;
  if(mobile){sheet.style.width='100%';sheet.style.transform='none';$('sheetWrap').style.width='100%';$('sheetWrap').style.height='auto'}
  else{var scale=Math.min(1,($('sheetWrap').parentElement.clientWidth-6)/width);sheet.style.width=width+'px';sheet.style.transform='scale('+scale+')';$('sheetWrap').style.width=(width*scale)+'px';$('sheetWrap').style.height=(height*scale)+'px'}
@@ -128,6 +142,24 @@ function selectPage(n){
  $('prev').disabled=$('topPrev').disabled=idx===0;
  $('next').disabled=$('topNext').disabled=idx===rawPages.length-1;
  }
+$('sheet').addEventListener('change',e=>{
+ var r=e.target;if(!r.matches('input[type=radio][data-consent]')||r.disabled||!r.checked||doc?.kind==='private'||doc?.status!=='pending'||!/^[0-3]$/.test(r.dataset.consent)||!['yes','no'].includes(r.value))return;
+ inlineConsents[r.dataset.consent]=r.value;
+ var group=r.closest('.options')||r.closest('label');if(group)group.classList.add('bm-consent-answered');
+});
+function indexConsentPages(){
+ consentPageIndex={};rawPages.forEach((html,n)=>{var holder=document.createElement('div');holder.innerHTML=html;holder.querySelectorAll('input[type=radio][data-consent]').forEach(r=>{var key=r.dataset.consent;if(/^[0-3]$/.test(key))consentPageIndex[key]=n;});});
+}
+function requireInlineConsents(){
+ var result={};for(var i=0;i<4;i++){
+  if(!['yes','no'].includes(inlineConsents[i])){
+   var page=consentPageIndex[i];if(page===undefined)throw Error('계약서 내 개인정보 동의 항목을 찾지 못했습니다. 베스트맘에 문의해 주세요.');
+   selectPage(page);var input=$('sheet').querySelector('input[data-consent="'+i+'"]');var row=input?.closest('.checkrow')||input;
+   if(row)row.scrollIntoView({behavior:'smooth',block:'center'});if(input)input.focus({preventScroll:true});
+   throw Error('계약서 본문에서 개인정보 동의 또는 거부를 모두 선택해 주세요.');
+  }result[i]=inlineConsents[i];
+ }return result;
+}
 function signedDocLink(){return endPoint+'?action=pdf&token='+encodeURIComponent(token)}
 async function init(){
  if(!token){
@@ -146,8 +178,9 @@ async function init(){
  $('signJumpBanner').hidden=obj.status!=='pending';document.body.classList.toggle('has-sign-cta',obj.status==='pending');
  $('topPageNav').hidden=false;
  if(obj.status==='signed'){$('pdfLink').href=signedDocLink();$('sheetWrap').hidden=true;$('pageControls').hidden=true;$('topPageNav').hidden=true;document.body.classList.add('contract-signed');}
- if(obj.kind!=='private'&&obj.status!=='signed'){ $('consentArea').hidden=false;var names=['개인정보 처리','고유식별정보 처리','민감정보 처리','제3자 제공'];
- $('consentRows').innerHTML=names.map((name,i)=>'<div class="consent">'+(i+1)+'. '+name+'<div class="row"><label><input type="radio" name="con'+i+'" value="yes"> 동의</label><label><input type="radio" name="con'+i+'" value="no"> 거부</label></div></div>').join('') }
+ if(obj.kind!=='private'&&obj.status!=='signed'){
+  indexConsentPages();document.querySelector('.panel .small').textContent='계약서 내용을 확인하고, 개인정보 동의서의 노란색 표시 항목에서 동의 또는 거부를 직접 선택해 주세요.';
+ }
  if(obj.status!=='signed'){selectPage(0);window.addEventListener('resize',()=>selectPage(idx));}
  }catch(e){$('docName').textContent='계약서를 열 수 없습니다.';$('formArea').hidden=true;$('pageControls').hidden=true;$('topPageNav').hidden=true;$('signJumpBanner').hidden=true;document.getElementById('sheetWrap').hidden=true;document.querySelector('.panel .small').textContent=String(e?.message||'링크 유효기간을 확인해 주세요.');}
 }
@@ -319,7 +352,7 @@ $('complete').onclick=async()=>{
  if(!marked)throw Error('서명을 입력해 주세요.');if(!$('agree').checked)throw Error('계약 내용 및 서명 적용에 동의해 주세요.');
  var who=$('signerName').value.trim();if(!who)throw Error('서명자 성명을 입력해 주세요.');
  if(who!==doc.motherName&&!confirm('계약서의 산모명과 입력한 이름이 다릅니다. 대리인 서명인지 확인해 주세요. 계속할까요?'))return;
- var consents={};if(doc.kind!=='private'){for(var i=0;i<4;i++){var chosen=document.querySelector('input[name=con'+i+']:checked');if(!chosen)throw Error('개인정보 동의 항목 4개를 모두 선택해 주세요.');consents[i]=chosen.value}}
+ var consents=doc.kind==='private'?{}:requireInlineConsents();
  var sig=croppedSignature();
  $('complete').disabled=true;mark('계약서를 저장하고 있습니다. 창을 닫지 말아 주세요.');
  var pdf=await makePdf(consents,sig);
